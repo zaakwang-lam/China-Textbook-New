@@ -1,0 +1,55 @@
+name: Sync upstream (China-Textbook-New)
+
+on:
+  schedule:
+    # 每天 11:23 (北京时间) 从上游拉取更新
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync from upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout fork (partial clone, 不落地 PDF)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github/workflows
+          sparse-checkout-cone-mode: false
+          persist-credentials: true
+
+      - name: Merge upstream main
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/NBrangerF/China-Textbook-New.git
+          git fetch --filter=blob:none --no-tags upstream main
+
+          if git diff --quiet HEAD upstream/main; then
+            echo "::notice::已是最新，无需同步"
+            exit 0
+          fi
+
+          echo "上游新增提交："
+          git log --oneline HEAD..upstream/main | head -20
+
+          if git merge --no-edit --no-ff upstream/main -m "chore(sync): 同步上游 NBrangerF/China-Textbook-New"; then
+            git push origin main
+            echo "::notice::同步完成"
+          else
+            echo "::error::合并冲突，未推送，请手动处理"
+            git status --short
+            exit 1
+          fi
